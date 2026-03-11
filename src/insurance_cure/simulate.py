@@ -81,18 +81,13 @@ def simulate_motor_panel(
     age = rng.integers(18, 81, size=n_policies)
     vehicle_age = rng.integers(0, 16, size=n_policies)
 
-    # True incidence: higher NCB => higher P(immune)
-    # Logistic model: pi(z) = sigmoid(gamma_0 + gamma_ncb * ncb_years + gamma_age * (age-40)/20)
-    # Set parameters so that mean cure fraction matches target
-    gamma_ncb = 0.3
-    gamma_age = -0.02  # younger/older more susceptible (U-shape simplified to linear)
-    gamma_vehicle = -0.05
+    # True incidence sub-model: logit P(susceptible) = intercept + gamma * z
+    # Negative gamma_ncb means higher NCB => lower P(susceptible) => higher P(immune)
+    # This is the correct actuarial direction: more NCB history = more likely immune.
+    gamma_ncb = -0.3    # higher NCB => less susceptible
+    gamma_age = 0.02    # slightly older/younger => more susceptible (linear approximation)
+    gamma_vehicle = 0.05  # older vehicle => slightly more susceptible
 
-    # Intercept calibrated so population mean matches cure_fraction
-    # E[1 - sigmoid(intercept + gamma_ncb * E[ncb] + ...)] = cure_fraction
-    # P(immune) = 1 - pi, so P(immune) = 1 - sigmoid(linear_pred) = sigmoid(-linear_pred)
-    # We want mean sigmoid(-linear_pred) = cure_fraction
-    # Set intercept so that it works out approximately
     from scipy.special import expit
     from scipy.optimize import brentq
 
@@ -106,7 +101,7 @@ def simulate_motor_panel(
         return np.mean(1.0 - expit(intercept + linear)) - cure_fraction
 
     try:
-        gamma_0 = brentq(mean_cure, -10, 10)
+        gamma_0 = brentq(mean_cure, -100, 100)
     except ValueError:
         gamma_0 = 0.0
 
@@ -119,7 +114,8 @@ def simulate_motor_panel(
 
     # Generate time-to-claim for susceptibles (months)
     # Scale modulated slightly by ncb_years: higher NCB => slightly longer latency
-    scale_i = weibull_scale * np.exp(-0.05 * ncb_years)
+    # (experienced drivers may drive more carefully, delaying any eventual claim)
+    scale_i = weibull_scale * np.exp(0.05 * ncb_years)
     u = rng.random(size=n_policies)
     # Weibull quantile: t = scale * (-log(u))^(1/shape)
     time_to_claim = scale_i * (-np.log(np.clip(u, 1e-10, 1.0))) ** (1.0 / weibull_shape)
@@ -209,6 +205,7 @@ def simulate_pet_panel(
     from scipy.special import expit
     from scipy.optimize import brentq
 
+    # Higher breed risk => more susceptible; indoor => less susceptible
     gamma_age = 0.08
     gamma_breed = 1.5
     gamma_indoor = -0.5
@@ -223,7 +220,7 @@ def simulate_pet_panel(
         return np.mean(1.0 - expit(intercept + linear)) - cure_fraction
 
     try:
-        gamma_0 = brentq(mean_cure, -10, 10)
+        gamma_0 = brentq(mean_cure, -100, 100)
     except ValueError:
         gamma_0 = 0.0
 

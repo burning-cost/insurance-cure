@@ -69,6 +69,12 @@ def m_step_incidence(
     a hard binary label, implemented via sample-weighted logistic regression
     on both classes.
 
+    When all weights are at a boundary (all 1 or all 0 — meaning all
+    observations are certainly susceptible or certainly immune), this
+    function adds a tiny regularising pseudo-observation of the minority
+    class to keep sklearn's solver stable. The weight of the pseudo-obs
+    is 1e-6, negligible relative to any real dataset.
+
     Parameters
     ----------
     z : ndarray of shape (n, p)
@@ -100,6 +106,20 @@ def m_step_incidence(
     X_fit = X_doubled[mask]
     y_fit = y_doubled[mask]
     sw_fit = sw_doubled[mask]
+
+    # Ensure both classes are represented. When all weights are 1 (or all 0),
+    # only one class survives after filtering. Add a single tiny pseudo-obs
+    # of the missing class so sklearn does not raise a ValueError.
+    present_classes = set(np.unique(y_fit))
+    if 0.0 not in present_classes:
+        # Add a tiny weight-0 class for label=0
+        X_fit = np.vstack([X_fit, np.zeros((1, z.shape[1]))])
+        y_fit = np.append(y_fit, 0.0)
+        sw_fit = np.append(sw_fit, 1e-6)
+    elif 1.0 not in present_classes:
+        X_fit = np.vstack([X_fit, np.zeros((1, z.shape[1]))])
+        y_fit = np.append(y_fit, 1.0)
+        sw_fit = np.append(sw_fit, 1e-6)
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
